@@ -50,6 +50,21 @@ function tiles(a, b, line, size) {
 mats.floor = tiles('#ece7dd', '#a79c8a', '#cfc7b8', .8)
 mats.wet = tiles('#c4cccb', '#7f8b8a', '#9faaa9', .3)
 mats.stone = tiles('#b3aea4', '#77736b', '#908b81', .6)
+function weathered(bg, blots, specks, size, blocks) {        // stained concrete and laterite, as in the roof photos
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d')
+  let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647
+  g.fillStyle = bg; g.fillRect(0, 0, 512, 512)
+  for (let i = 0; i < 70; i++) { const x = r() * 512, y = r() * 512, q = 20 + r() * 70, col = blots[Math.floor(r() * blots.length)]; for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) { const d = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, q); d.addColorStop(0, col + '66'); d.addColorStop(1, col + '00'); g.fillStyle = d; g.fillRect(x + ox - q, y + oy - q, q * 2, q * 2) } }
+  for (const [col, n, z] of specks) { g.fillStyle = col; for (let i = 0; i < n; i++) { g.globalAlpha = .25 + r() * .5; g.fillRect(r() * 512, r() * 512, 1 + r() * z, 1 + r() * z) } }
+  g.globalAlpha = 1
+  if (blocks) { g.strokeStyle = '#5d4a40'; g.globalAlpha = .55; g.lineWidth = 4; for (let j = 0; j < 4; j++) { g.beginPath(); g.moveTo(0, j * 128); g.lineTo(512, j * 128); for (let i = 0; i < 2; i++) { const x = i * 256 + (j % 2) * 128; g.moveTo(x, j * 128); g.lineTo(x, j * 128 + 128) } g.stroke() } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / size, 1 / size); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 1 })
+}
+mats.shell = weathered('#474645', ['#2a2928', '#5e5c58', '#33312f', '#4d4038'], [['#b9b6ae', 2600, 2.5], ['#26241f', 1800, 3]], 2.4)
+mats.terrace = weathered('#8b7a6b', ['#5c5048', '#a5735a', '#b0a598'], [['#5f554c', 400, 1.5]], 3.2)
+mats.laterite = weathered('#c2ab9b', ['#8f5747', '#d6cabd', '#6d5a50'], [['#85493a', 1600, 5], ['#e6dbd0', 900, 5]], .9, true)
+Object.assign(mats, { soffit: std('#a39c91'), maroon: std('#4a201e', .7), slat: std('#2a2322', .8), tank: std('#f2f2ee', .5) })
 
 // ---- geometry, all in plan centimetres: x right, y away from the street, z up
 const batch = {}, solids = []
@@ -136,7 +151,37 @@ const mainFoot = [[0, 746, 0, 246], [0, 23, 246, 419], [234, 746, 246, 419], [0,
 for (const r of mainFoot) box('F', 'ceil', ...r, CEIL - STOREY, -.2)
 box('F', 'roof', 86, 541, 927, 1246, -8, 6); box('F', 'ceil', 113, 513, 926, 1219, -8.6, -8)
 for (const r of [[0, 746, 0, 718], [0, 706, 718, 927]]) box('R', 'ceil', ...r, CEIL - STOREY, 0)
-for (const r of [[-45, 791, -45, 763], [-45, 751, 763, 972]]) box('R', 'frame', ...r, 0, 14), box('R', 'roof', ...r, 14, 17)
+// ---- roof, from the owner's sketch and photos: a flat terrace over the balcony and stair hall, a gable over the
+// left bedroom, a long gable over the right-hand rooms, a small stair cabin between them, and flat slabs at the back
+const TERR = 17
+for (const r of [[-45, 398, -45, 430], [0, 398, 430, 718], [-45, 791, 730, 763], [-45, 751, 763, 972]]) box('R', 'wall', ...r, 0, 14), box('R', 'terrace', ...r, 14, TERR)
+box('R', 'terrace', 0, 746, 700, 731, 13, TERR - .5)
+function prism(m, pts, y0, y1) {                          // an outline in x and z, pushed from y0 to y1
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(p[0] / 100, (p[1] + base.R) / 100))), { depth: (y1 - y0) / 100, bevelEnabled: false })
+  put('R', m, g.translate(0, 0, -y1 / 100))
+}
+// w0, w1: wall faces; e0, e1: eaves; wy0, wy1: gable walls; ry0, ry1: roof ends; h: underside at the wall; front, back, left, right: wall finishes
+function gable({ w0, w1, e0, e1, wy0, wy1, ry0, ry1, h, pitch, front, back, left, right }) {
+  const mid = (w0 + w1) / 2, under = x => h + ((w1 - w0) / 2 - Math.abs(x - mid)) * pitch, T = 11
+  const skin = (m, a, b, y0, y1) => prism(m, [[e0, under(e0) + a], [mid, under(mid) + a], [e1, under(e1) + a], [e1, under(e1) + b], [mid, under(mid) + b], [e0, under(e0) + b]], y0, y1)
+  skin('shell', 1, T, ry0, ry1); skin('soffit', 0, 1, ry0 + 1, ry1 - 1)
+  const end = (m, y0, y1) => prism(m, [[w0, 0], [w1, 0], [w1, under(w1)], [mid, under(mid)], [w0, under(w0)]], y0, y1)
+  end(front, wy0, wy0 + 20); end(back, wy1 - 20, wy1)
+  box('R', left, w0, w0 + 12, wy0 + 20, wy1 - 20, 0, h); box('R', right, w1 - 12, w1, wy0 + 20, wy1 - 20, 0, h)
+  return under(mid)
+}
+function louvre(x0, x1, y, z0, z1) {
+  box('R', 'maroon', x0 - 5, x1 + 5, y - 3, y + 1, z0 - 5, z1 + 5); box('R', 'slat', x0, x1, y - 4, y, z0, z1)
+  const n = Math.round((z1 - z0) / 9); for (let i = 0; i < n; i++) box('R', 'maroon', x0, x1, y - 6, y - 4, z0 + 2 + i * 9, z0 + 6 + i * 9)
+}
+gable({ w0: 0, w1: 360, e0: -45, e1: 376, wy0: 430, wy1: 718, ry0: 392, ry1: 748, h: 27, pitch: .52, front: 'laterite', back: 'laterite', left: 'wall', right: 'laterite' })
+louvre(142, 218, 430, 38, 82)
+gable({ w0: 398, w1: 746, e0: 382, e1: 791, wy0: 0, wy1: 718, ry0: -45, ry1: 748, h: 27, pitch: .52, front: 'wall', back: 'laterite', left: 'laterite', right: 'wall' })
+gable({ w0: 288, w1: 398, e0: 238, e1: 448, wy0: 236, wy1: 432, ry0: 180, ry1: 470, h: 136, pitch: .55, front: 'laterite', back: 'laterite', left: 'laterite', right: 'laterite' })
+louvre(318, 368, 236, 104, 138)
+box('R', 'maroon', 284, 288, 262, 336, TERR, 128); box('R', 'slat', 283, 284, 298, 300, TERR, 126)       // cabin door
+put('R', 'tank', shape('c', 590, 700, 790, 900, TERR + base.R, 135 + base.R)); put('R', 'tank', shape('e', 592, 698, 792, 898, 110 + base.R, 160 + base.R))
+for (let i = 0; i < 5; i++) put('R', 'tank', shape('c', 587, 703, 787, 903, 34 + i * 20 + base.R, 40 + i * 20 + base.R))
 box('G', 'stone', -4, 402, -4, 246, -10, .2); box('G', 'stone', 0, 746, 0, 718, -10, .1); box('G', 'stone', 0, 706, 718, 928, -10, .1); box('G', 'stone', 90, 537, 928, 1242, -10, .1)
 box('G', 'stone', 290, 400, -420, -4, -10, -7)            // path
 for (const L of ['G', 'F']) { box(L, 'wall', 0, 23, 0, 23, 0, CEIL); solid(L, 0, 23, 0, 23, 0, CEIL) }
@@ -298,4 +343,4 @@ function frame(now) {
 }
 renderer.setAnimationLoop(frame)
 $('go').disabled = false; $('go').textContent = 'Start walking'
-window.house = { me, walk, clear, doors, rooms, go, setMode, toggle, renderer }   // for checking
+window.house = { me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
