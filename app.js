@@ -223,6 +223,8 @@ for (const o of data.items) {
   }
   if (fan) { const b = new THREE.Mesh(mergeGeometries(blades), mats.wood); b.position.set(blades.cx / 100, base[o.L] / 100, -blades.cy / 100); groups[o.L].add(b); spin.push(b) }
 }
+// warm glow from the light strip over the desk in the right bedroom
+for (const o of data.items) if (/light strip/.test(o.n)) for (const [x, y, z] of o.l) { const p = new THREE.PointLight('#ffb868', 1.6, 2.6, 2); p.position.set(x / 100, (z + base[o.L]) / 100, -(y - 14) / 100); groups[o.L].add(p) }
 for (const [key, list] of Object.entries(batch)) {
   const [L, m] = key.split('|'), mesh = new THREE.Mesh(mergeGeometries(list), mats[m])
   mesh.castShadow = !['pane', 'glass', 'glow'].includes(m); mesh.receiveShadow = true; groups[L].add(mesh); hit.push(mesh)
