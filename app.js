@@ -35,7 +35,7 @@ for (const [k, [color, roughness, metalness = 0]] of Object.entries(data.mats)) 
 mats.glow.emissive = new THREE.Color('#ffd98a'); mats.glow.emissiveIntensity = .7
 Object.assign(mats.glass, { transparent: true, opacity: .3 })
 const std = (color, roughness = .9) => new THREE.MeshStandardMaterial({ color, roughness })
-Object.assign(mats, { wall: std('#f3ecdf'), ceil: std('#faf7f0'), frame: std('#fbf8f1', .6), step: std('#9a6842', .55), rail: std('#2b2d2f', .5), door: std('#a8754c', .55), panel: std('#95633f', .55), roof: std('#8f8c86'),
+Object.assign(mats, { wall: std('#f3ecdf'), ceil: std('#faf7f0'), frame: std('#6b2c28', .6), step: std('#9a6842', .55), rail: std('#2b2d2f', .5), door: std('#a8754c', .55), panel: std('#95633f', .55), roof: std('#8f8c86'),
   pane: new THREE.MeshStandardMaterial({ color: '#cfe6ee', roughness: .08, transparent: true, opacity: .22, depthWrite: false }) })
 function tiles(a, b, line, size) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')
@@ -117,7 +117,7 @@ for (const L of ['G', 'F']) for (const [key, ax, ay, bx, by, t = .23] of data.wa
       const f = 5, z0 = h.z0, z1 = h.z1
       for (const [a, b, p, q] of [[h.a, h.b, z0, z0 + f], [h.a, h.b, z1 - f, z1], [h.a, h.a + f, z0 + f, z1 - f], [h.b - f, h.b, z0 + f, z1 - f]]) box(L, 'frame', ...at(a, b, -4, 4), p, q)
       const n = h.b - h.a > 100 ? 3 : 1; for (let i = 1; i < n; i++) { const m = h.a + (h.b - h.a) * i / n; box(L, 'frame', ...at(m - 2, m + 2, -3, 3), z0 + f, z1 - f) }
-      box(L, 'pane', ...at(h.a + f, h.b - f, -.6, .6), z0 + f, z1 - f); box(L, 'frame', ...at(h.a - 3, h.b + 3, -T - 3, T + 2), z0 - 3, z0)
+      box(L, 'pane', ...at(h.a + f, h.b - f, -.6, .6), z0 + f, z1 - f); box(L, 'wall', ...at(h.a - 3, h.b + 3, -T - 3, T + 2), z0 - 3, z0)
       solid(L, ...at(h.a, h.b, -4, 4), z0, z1)
     }
   }
@@ -184,7 +184,18 @@ put('R', 'tank', shape('c', 590, 700, 790, 900, TERR + base.R, 135 + base.R)); p
 for (let i = 0; i < 5; i++) put('R', 'tank', shape('c', 587, 703, 787, 903, 34 + i * 20 + base.R, 40 + i * 20 + base.R))
 box('G', 'stone', -4, 402, -4, 246, -10, .2); box('G', 'stone', 0, 746, 0, 718, -10, .1); box('G', 'stone', 0, 706, 718, 928, -10, .1); box('G', 'stone', 90, 537, 928, 1242, -10, .1)
 box('G', 'stone', 290, 400, -420, -4, -10, -7)            // path
-for (const L of ['G', 'F']) { box(L, 'wall', 0, 23, 0, 23, 0, CEIL); solid(L, 0, 23, 0, 23, 0, CEIL) }
+// ---- the front, from the owner's photo: solid balcony wall, wide corner pillar, beams, and concrete ledges
+const block = (L, ...r) => { box(L, 'wall', ...r); solid(L, ...r) }
+for (const L of ['G', 'F']) { block(L, 0, 60, 0, 23, 0, CEIL); block(L, 0, 23, 23, 42, 0, CEIL) }
+block('F', 60, 398, 0, 23, 0, 95); block('F', 0, 23, 42, 223, 0, 95)
+for (const [L, z] of [['F', 256], ['G', 226]]) { block(L, 60, 398, 0, 23, z, CEIL); block(L, 0, 23, 42, 223, z, CEIL) }
+const ledge = (L, x0, x1, y0, y1, z) => { box(L, 'wall', x0, x1, y0, y1, z - 9, z); box(L, 'terrace', x0, x1, y0, y1, z, z + 1) }
+ledge('F', -45, 791, -45, 0, 0); ledge('F', 746, 791, 0, 718, 0)                                     // at first-floor level
+ledge('G', -45, 412, -62, 0, 232); ledge('G', 470, 674, -45, 0, 232); ledge('G', 746, 791, 60, 660, 232)   // over the ground floor openings
+for (const x of [167, 245, 345, 440]) {                   // the four pots standing on the ledge
+  put('F', 'black', shape('c', x - 8, x + 8, -30, -14, 1 + STOREY, 19 + STOREY))
+  for (let i = 0; i < 14; i++) { const a = i * 2.4, t = .35 + (i % 4) * .2, g = new THREE.ConeGeometry(.009, .24, 4); g.translate(0, .12, 0); g.rotateZ(t); g.rotateY(a); g.translate(x / 100, 3.18, .22); put('F', 'leaf', g) }
+}
 
 // ---- stairs, exactly as drawn: 8 risers up to the landing, then 6 back
 const surf = [], step = (x0, x1, y0, y1, z) => { surf.push([x0, x1, y0, y1, z]); box('G', 'step', x0, x1, y0, y1, z - 4, z); box('G', 'wall', x0 + 1, x1, y0, y1, z - RISER, z - 4) }
@@ -200,10 +211,6 @@ function rail(L, x0, y0, z0, x1, y1, z1) {                 // sloped or level gu
 rail('G', 280, 333, RISER, 109, 333, RISER * 8); rail('G', 109, 335, RISER * 8.6, 232, 335, RISER * 14)
 rail('F', 236, 250, 0, 236, 335, 0)
 solids.push({ x0: 109, x1: 284, y0: 331, y1: 336, z0: 0, z1: 392 }, { x0: 233, x1: 238, y0: 246, y1: 337, z0: 300, z1: 395 })
-for (const [x0, x1, y0, y1] of [[23, 398, 8, 12], [8, 12, 23, 223]]) {
-  box('F', 'glass', x0, x1, y0 + 1, y1 - 1, 8, 92); box('F', 'rail', x0, x1, y0 - 1, y1 + 1, 96, 100); solid('F', x0, x1, y0, y1, 0, 100)
-  const n = 3; for (let i = 0; i <= n; i++) { const a = x1 - x0 > 20 ? [x0 + (x1 - x0 - 3) * i / n, y0] : [x0, y0 + (y1 - y0 - 3) * i / n]; box('F', 'rail', a[0], a[0] + 3, a[1], a[1] + 3, 0, 98) }
-}
 
 // ---- furniture
 const spin = []
