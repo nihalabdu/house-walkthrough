@@ -276,9 +276,29 @@ const keys = new Set(), stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, looks = 
 const typing = e => e.ctrlKey || e.metaKey || e.altKey
 addEventListener('keydown', e => { if (typing(e)) return; keys.add(e.code); if (e.code === 'KeyE' && started && !e.repeat) near() && toggle(near()); if (/^Arrow/.test(e.code)) e.preventDefault() })
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear())
+// laptops: one click holds the mouse, as in a game. Esc or M gives it back. Dragging still works if the browser refuses.
+const mouse = matchMedia('(hover:hover) and (pointer:fine)').matches && !!canvas.requestPointerLock
+const locked = () => document.pointerLockElement === canvas
+let hintTimer = 0
+function lock() { if (!mouse || !started || mode !== 'walk' || locked()) return; try { canvas.requestPointerLock()?.catch?.(() => {}) } catch {} }
+function free() { if (locked()) document.exitPointerLock() }
+function hint() {
+  clearTimeout(hintTimer); const on = locked(), h = $('hint'); $('aim').hidden = !on
+  h.hidden = !mouse || !started || mode !== 'walk'; h.textContent = on ? 'Press Esc or M to get the mouse back' : 'Click the picture to look around with the mouse'
+  if (on) hintTimer = setTimeout(() => { h.hidden = true }, 5000)
+}
+document.addEventListener('pointerlockchange', () => { looks.clear(); hint() })
+document.addEventListener('mousemove', e => {
+  if (!locked()) return
+  const lim = v => Math.max(-200, Math.min(200, v))              // some laptops report a sudden jump
+  me.yaw -= lim(e.movementX) * .0022; me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - lim(e.movementY) * .0022))
+})
+addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !typing(e)) locked() ? free() : lock() })
 canvas.addEventListener('contextmenu', e => e.preventDefault())
 canvas.addEventListener('pointerdown', e => {
   menu(false); if (mode !== 'walk' || !started) return
+  if (locked()) { if (e.button === 0) tap({ clientX: innerWidth / 2, clientY: innerHeight / 2 }); return }
+  if (e.pointerType === 'mouse' && e.button === 0) lock()
   try { canvas.setPointerCapture(e.pointerId) } catch {}
   if (e.pointerType !== 'mouse' && stick.id === null && e.clientX < innerWidth * .45 && e.clientY > innerHeight * .4) Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0, t: performance.now(), m: 0 }), knob()
   else looks.set(e.pointerId, { x: e.clientX, y: e.clientY, m: 0, t: performance.now() })
@@ -310,7 +330,7 @@ $('act').onclick = () => { const d = near(); d && toggle(d) }
 // ---- interface
 const roomAt = () => me.z > 200 || me.z < 60 ? rooms.find(r => (r[1] === 'F') === me.z > 200 && r[2].some(q => inR(q, me.x, me.y))) : ['Stairs', 'G']
 const nav = $('rooms')
-function go(r) { setMode('walk'); if (r) { me.x = r[4]; me.y = r[5]; me.z = base[r[1]]; me.yaw = r[6] * Math.PI / 180; me.pitch = r[3] === 'wet' ? -.35 : -.08 } else Object.assign(me, { x: 345, y: -230, z: -7, yaw: 0, pitch: -.03 }); menu(false) }
+function go(r) { setMode('walk'); if (r) { me.x = r[4]; me.y = r[5]; me.z = base[r[1]]; me.yaw = r[6] * Math.PI / 180; me.pitch = r[3] === 'wet' ? -.35 : -.08 } else Object.assign(me, { x: 345, y: -230, z: -7, yaw: 0, pitch: -.03 }); menu(false); lock() }
 const add = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; nav.append(b) }
 add('Front of the house', () => go())
 for (const [L, n] of [['G', 'Ground floor'], ['F', 'First floor']]) { const h = document.createElement('h2'); h.textContent = n; nav.append(h); rooms.filter(r => r[1] === L).forEach(r => add(r[0], () => go(r))) }
@@ -348,13 +368,13 @@ canvas.addEventListener('pointerdown', e => { press = mode === 'over' && e.isPri
 canvas.addEventListener('pointerup', e => { if (press && Math.hypot(e.clientX - press[0], e.clientY - press[1]) < 8) pick(e); press = null })
 function floors(f) { groups.R.visible = f === 'all'; groups.F.visible = f !== 'G'; groups.G.visible = true; showLayers(); for (const b of document.querySelectorAll('[data-f]')) b.setAttribute('aria-pressed', b.dataset.f === f); dirty = 2 }
 document.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => floors(b.dataset.f) })
-function setMode(m) { mode = m; orbit.enabled = m === 'over'; $('floors').hidden = m !== 'over'; $('stick').hidden = m !== 'walk' || !started; $('mode').textContent = m === 'over' ? 'Walk' : 'Overview'; scene.fog.far = m === 'over' ? 160 : 90; menu(false); keys.clear(); floors('all') }
-$('mode').onclick = () => setMode(mode === 'walk' ? 'over' : 'walk')
+function setMode(m) { mode = m; orbit.enabled = m === 'over'; $('floors').hidden = m !== 'over'; $('stick').hidden = m !== 'walk' || !started; $('mode').textContent = m === 'over' ? 'Walk' : 'Overview'; scene.fog.far = m === 'over' ? 160 : 90; menu(false); keys.clear(); floors('all'); if (m !== 'walk') free(); hint() }
+$('mode').onclick = () => { setMode(mode === 'walk' ? 'over' : 'walk'); lock() }
 const root = document.documentElement, fs = root.requestFullscreen || root.webkitRequestFullscreen
 if (!fs) $('full').hidden = true
 $('full').onclick = () => (document.fullscreenElement || document.webkitFullscreenElement) ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : fs.call(root)
 document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Exit' : 'Full screen' })
-$('go').onclick = () => { started = true; $('intro').hidden = true; setMode('walk') }
+$('go').onclick = () => { started = true; $('intro').hidden = true; setMode('walk'); lock() }
 function size() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); for (const c of [cam, orbitCam]) { c.aspect = w / h; c.updateProjectionMatrix() } cam.fov = w < h ? 78 : 62; cam.updateProjectionMatrix(); const o = orbitCam.position.clone().sub(orbit.target); orbitCam.position.copy(orbit.target).add(o.setLength(w < h ? 31 : 22)) }
 addEventListener('resize', size); size()
 
@@ -383,4 +403,4 @@ function frame(now) {
 }
 renderer.setAnimationLoop(frame)
 $('go').disabled = false; $('go').textContent = 'Start walking'
-window.house = { svc, layers, setLayer, floors, cam, me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
+window.house = { locked, lock, svc, layers, setLayer, floors, cam, me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
