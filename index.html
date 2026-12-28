@@ -25,6 +25,14 @@ button[aria-pressed=true]{background:#f3ead9;color:#24302b}
 #rooms button:hover{background:#ffffff1a}
 #floors{position:fixed;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:6px;padding:0 10px}
 #floors button{padding:0 13px}
+#layers{position:fixed;top:calc(64px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));display:flex;gap:6px}
+#layers button{min-height:44px;padding:0 13px}
+#legend{position:fixed;top:calc(116px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));width:min(300px,calc(100vw - 20px));background:#24302bd9;border-radius:12px;padding:9px 12px;font-size:13px;pointer-events:none}
+#info{font-weight:600;color:#ffd58a}
+#colours{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:5px;font-weight:400}
+#colours span{display:flex;align-items:center;gap:6px}
+#colours i{width:11px;height:11px;border-radius:3px;border:1px solid #ffffffa0}
+
 #stick{position:fixed;left:calc(26px + env(safe-area-inset-left));bottom:calc(30px + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;background:#ffffff40;border:2px solid #ffffffa0;pointer-events:none}
 #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#24302bd0;border:2px solid #fff}
 #act{position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(60px + env(safe-area-inset-bottom));background:#f3ead9;color:#24302b;font-weight:650;min-height:56px;padding:0 22px}
@@ -45,6 +53,10 @@ button[aria-pressed=true]{background:#f3ead9;color:#24302b}
 <button id="mode" aria-pressed="false">Overview</button>
 <button id="full">Full screen</button>
 </div>
+<div id="layers" role="group" aria-label="Layers">
+<button data-s="E" aria-pressed="false">Electrical</button><button data-s="P" aria-pressed="false">Plumbing</button>
+</div>
+<div id="legend" hidden><div id="info" role="status"></div><div id="colours"></div></div>
 <nav id="rooms" hidden></nav>
 <div id="floors" hidden>
 <button data-f="all" aria-pressed="true">Whole house</button><button data-f="F" aria-pressed="false">First floor</button><button data-f="G" aria-pressed="false">Ground floor</button>
@@ -58,6 +70,6 @@ button[aria-pressed=true]{background:#f3ead9;color:#24302b}
 <p>Tap a door to open or close it. Tap the room name at the top to jump to another room.</p>
 <button id="go" disabled>Loading…</button>
 </div></div>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=2"></script>
 </body>
 </html>

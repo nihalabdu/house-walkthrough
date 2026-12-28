@@ -3,6 +3,7 @@ import { OrbitControls } from './OrbitControls.js'
 import { mergeGeometries } from './BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from './RoundedBoxGeometry.js'
 import data from './data.js'
+import { buildServices, COLORS } from './services.js'
 
 const $ = id => document.getElementById(id)
 const STOREY = 300, CEIL = 292, RISER = 300 / 14          // cm
@@ -294,7 +295,7 @@ const up = e => {
 }
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up)
 function knob() { $('knob').style.transform = `translate(${stick.x * 34}px,${stick.y * 34}px)`; $('stick').style.opacity = stick.id === null ? .75 : 1 }
-function tap(e) { ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); ray.far = 4; const h = ray.intersectObjects(hit, false).find(h => h.object.material !== mats.pane); if (h?.object.userData.door) toggle(h.object.userData.door) }
+function tap(e) { if ((layers.E || layers.P) && pick(e)) return; ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); ray.far = 4; const h = ray.intersectObjects(hit, false).find(h => h.object.material !== mats.pane); if (h?.object.userData.door) toggle(h.object.userData.door) }
 function toggle(d) {
   if (d.want && Math.hypot(d.x - me.x, d.y - me.y) < 30 && Math.abs(me.z - base[d.L]) < 60) return   // never close on the visitor
   d.want = d.want ? 0 : 1
@@ -315,7 +316,37 @@ add('Front of the house', () => go())
 for (const [L, n] of [['G', 'Ground floor'], ['F', 'First floor']]) { const h = document.createElement('h2'); h.textContent = n; nav.append(h); rooms.filter(r => r[1] === L).forEach(r => add(r[0], () => go(r))) }
 function menu(on) { nav.hidden = !on; $('where').setAttribute('aria-expanded', on) }
 $('where').onclick = () => menu(nav.hidden)
-function floors(f) { groups.R.visible = f === 'all'; groups.F.visible = f !== 'G'; groups.G.visible = true; for (const b of document.querySelectorAll('[data-f]')) b.setAttribute('aria-pressed', b.dataset.f === f); dirty = 2 }
+// ---- electrical and plumbing layers: the house turns see-through so the pipes and cables inside the walls show
+const svc = buildServices(scene), layers = { E: false, P: false }
+const ghosts = [...Object.values(mats).filter(m => m !== mats.pane && m !== mats.glass), ground.material]
+const tankMeshes = groups.R.children.filter(o => o.material === mats.tank)
+function showLayers() {
+  const on = layers.E || layers.P
+  for (const s of ['E', 'P']) for (const L of ['G', 'F', 'R']) svc.groups[s][L].visible = layers[s] && groups[L].visible
+  for (const m of ghosts) { const o = !on ? 1 : m === ground.material ? .45 : mode === 'over' ? .13 : m === mats.floor || m === mats.wet || m === mats.stone ? .6 : .42; if (m.transparent !== on) { m.transparent = on; m.needsUpdate = true } m.opacity = o; m.depthWrite = !on }
+  for (const t of tankMeshes) t.visible = !layers.P                // the plan puts the tank on a stand
+}
+function legend() {
+  const box = $('legend'); box.hidden = !(layers.E || layers.P); $('info').textContent = 'Tap any point to see what it is.'
+  const rows = $('colours'); rows.textContent = ''
+  for (const s of ['E', 'P']) if (layers[s]) for (const [, c, t] of COLORS[s]) { const d = document.createElement('span'), i = document.createElement('i'); i.style.background = c; d.append(i, t); rows.append(d) }
+}
+function setLayer(s, on) { layers[s] = on; document.querySelector(`[data-s=${s}]`).setAttribute('aria-pressed', on); showLayers(); legend(); dirty = 2 }
+document.querySelectorAll('[data-s]').forEach(b => { b.onclick = () => setLayer(b.dataset.s, !layers[b.dataset.s]) })
+function pick(e) {                                                  // nearest marked point to the finger
+  const c = mode === 'walk' ? cam : orbitCam, v = new THREE.Vector3(); let best = null, bd = 30
+  for (const q of svc.points) {
+    if (!svc.groups[q.s][q.L].visible || (mode === 'walk' && q.p.distanceTo(c.position) > 6)) continue
+    v.copy(q.p).project(c); if (v.z > 1) continue
+    const d = Math.hypot((v.x + 1) / 2 * innerWidth - e.clientX, (1 - v.y) / 2 * innerHeight - e.clientY); if (d < bd) bd = d, best = q
+  }
+  if (best) $('info').textContent = best.text
+  return best
+}
+let press = null
+canvas.addEventListener('pointerdown', e => { press = mode === 'over' && e.isPrimary ? [e.clientX, e.clientY] : null })
+canvas.addEventListener('pointerup', e => { if (press && Math.hypot(e.clientX - press[0], e.clientY - press[1]) < 8) pick(e); press = null })
+function floors(f) { groups.R.visible = f === 'all'; groups.F.visible = f !== 'G'; groups.G.visible = true; showLayers(); for (const b of document.querySelectorAll('[data-f]')) b.setAttribute('aria-pressed', b.dataset.f === f); dirty = 2 }
 document.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => floors(b.dataset.f) })
 function setMode(m) { mode = m; orbit.enabled = m === 'over'; $('floors').hidden = m !== 'over'; $('stick').hidden = m !== 'walk' || !started; $('mode').textContent = m === 'over' ? 'Walk' : 'Overview'; scene.fog.far = m === 'over' ? 160 : 90; menu(false); keys.clear(); floors('all') }
 $('mode').onclick = () => setMode(mode === 'walk' ? 'over' : 'walk')
@@ -352,4 +383,4 @@ function frame(now) {
 }
 renderer.setAnimationLoop(frame)
 $('go').disabled = false; $('go').textContent = 'Start walking'
-window.house = { me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
+window.house = { svc, layers, setLayer, floors, cam, me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
