@@ -31,7 +31,7 @@ const size = renderer.capabilities.maxTextureSize < 4096 ? 's' : small ? 'm' : '
 const loader = new THREE.TextureLoader(), cache = new Map()
 function load(id, q) {
   const key = id + '-' + q; if (cache.has(key)) return cache.get(key)
-  const p = loader.loadAsync(`./photos/${key}.jpg?v=2`).then(t => { t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; return t })
+  const p = loader.loadAsync(`./photos/${key}.jpg?v=3`).then(t => { t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; return t })
   p.catch(() => cache.delete(key)); cache.set(key, p); return p
 }
 function trim(keep) { for (const [k, p] of cache) if (!k.endsWith('-s') && !k.startsWith(keep + '-')) { cache.delete(k); p.then(t => { if (U.a.value !== t && U.b.value !== t) t.dispose() }) } }

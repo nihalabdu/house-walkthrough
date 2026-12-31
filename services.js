@@ -2,7 +2,7 @@
 // Pipe and cable thickness is drawn larger than real so it can be seen. Cable paths and drain depths are typical, not measured.
 import * as THREE from 'three'
 import { mergeGeometries } from './BufferGeometryUtils.js'
-import { SB, LT, PW, BD, CK, BS, WELL, DT, RM, TANK, WP, WF, VL, ST, DP, FT, IC } from './layout.js'
+import { SB, LT, PW, BD, CK, BS, WELL, DT, RM, TANK, WP, WF, VL, ST, DP, FT, IC } from './layout.js?v=6'
 
 const BASE = { G: 0, F: 300, R: 600 }, SLAB = 296
 export const COLORS = {
@@ -127,7 +127,7 @@ export function buildServices(scene) {
     if (!joins || trap) run('P', d.L, D[d.k], [[x, y, z], [x, y, BASE[d.L] + (d.mm === 110 ? 8 : trap ? 0 : 50)]], size[d.mm])
   }
   for (const [k, [x, y, t]] of Object.entries(ST)) { const z = level('G', t, x, y); stackFoot[k] = z; upright(D[t], x, y, z ?? -40, t === 's' ? (k === 'S1' ? 690 : 720) : 300, t === 's' ? 11 : 8); note('P', 'G', x, y, 110, t === 's' ? 'Toilet drain pipe, goes up past the roof as a vent' : 'Wash water down pipe') }
-  for (const [L, x, y] of FT) { box('P', L, 'waste', x, y, BASE[L] + 1, 13, 13, 2); note('P', L, x, y, BASE[L], 'Floor drain') }
+  for (const [L, x, y, dz = 0, w = 13] of FT) { box('P', L, 'waste', x, y, BASE[L] + dz + 1, w, w > 13 ? 7 : 13, 2); note('P', L, x, y, BASE[L], 'Floor drain') }
   for (const [x, y, k] of IC) { const z = level('G', k, x, y) ?? -40, w = k === 's' ? 45 : 32, b = z - 12; for (const [dx, dy, a, c] of [[-w / 2, 0, 3, w], [w / 2, 0, 3, w], [0, -w / 2, w, 3], [0, w / 2, w, 3]]) box('P', 'G', D[k], x + dx, y + dy, (b - 6) / 2, a, c, -6 - b); note('P', 'G', x, y, -8, k === 's' ? 'Inspection chamber' : 'Wash water chamber') }
   box('P', 'G', 'waste', 288, 1262, -22, 52, 26, 32); note('P', 'G', 288, 1262, -8, 'Grease trap for the kitchen')
   box('P', 'G', 'soil', 805, -200, -120, 200, 100, 170); note('P', 'G', 805, -200, -35, 'Septic tank. Exact place to confirm on site'); run('P', 'G', 'soil', [[705, -215, -90], [635, -215, -92]], 11)

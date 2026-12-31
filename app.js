@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import { OrbitControls } from './OrbitControls.js'
 import { mergeGeometries } from './BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from './RoundedBoxGeometry.js'
-import data from './data.js'
-import { buildServices, COLORS } from './services.js'
+import data from './data.js?v=6'
+import { LT } from './layout.js?v=6'
+import { buildServices, COLORS } from './services.js?v=6'
+import { buildDetails } from './details.js?v=6'
 
 const $ = id => document.getElementById(id)
 const STOREY = 300, CEIL = 292, RISER = 300 / 14          // cm
@@ -38,6 +40,7 @@ Object.assign(mats.glass, { transparent: true, opacity: .3 })
 const std = (color, roughness = .9) => new THREE.MeshStandardMaterial({ color, roughness })
 Object.assign(mats, { wall: std('#f3ecdf'), ceil: std('#faf7f0'), frame: std('#6b2c28', .6), step: std('#9a6842', .55), rail: std('#2b2d2f', .5), door: std('#a8754c', .55), panel: std('#95633f', .55), roof: std('#8f8c86'),
   pane: new THREE.MeshStandardMaterial({ color: '#cfe6ee', roughness: .08, transparent: true, opacity: .22, depthWrite: false }) })
+Object.assign(mats, { plate: std('#f8f8f5', .3), plateIn: std('#e2e2dc', .4), rim: std('#8f9294', .5), hole: std('#1b1c1e', .5), red: std('#d23a2e', .45), blueDot: std('#2f6fd0', .45), grey: std('#9a9ea3', .5), skirt: std('#ddd5c6', .4), leafLed: new THREE.MeshBasicMaterial({ color: '#4be08a' }), screenLit: new THREE.MeshStandardMaterial({ color: '#25566e', roughness: .15 }) })
 function tiles(a, b, line, size) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')
   g.fillStyle = a; g.fillRect(0, 0, 256, 256)
@@ -47,6 +50,12 @@ function tiles(a, b, line, size) {
   g.globalAlpha = 1; g.strokeStyle = line; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256)
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / size, 1 / size); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
   return new THREE.MeshStandardMaterial({ map: t, roughness: .45 })
+}
+// Bedroom 4 has pure white walls and ceiling: the same walls, recoloured only inside that room
+for (const m of [mats.wall, mats.ceil]) m.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPlan;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlan = position;')
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPlan;').replace('#include <color_fragment>', `#include <color_fragment>
+  if (vPlan.y > 2.99 && vPlan.y < 5.93 && vPlan.x > 4.20 && vPlan.x < 7.235 && -vPlan.z > 4.415 && ((-vPlan.z < 6.955) || (vPlan.x < 5.285 && -vPlan.z < 9.045))) diffuseColor.rgb = vec3(.965, .962, .95);`)
 }
 mats.floor = tiles('#ece7dd', '#a79c8a', '#cfc7b8', .8)
 mats.wet = tiles('#c4cccb', '#7f8b8a', '#9faaa9', .3)
@@ -95,11 +104,13 @@ for (const L of ['G', 'F']) for (const [key, ax, ay, bx, by, t = .23] of data.wa
   if (joined(u0)) u0 -= 11.3; if (joined(u1)) u1 += 11.3
   const at = (a, b, p0, p1) => alongX ? [a, b, c + p0, c + p1] : [c + p0, c + p1, a, b]
   const seg = (a, b, z0, z1) => { if (b - a < .5 || z1 - z0 < .5) return; box(L, 'wall', ...at(a, b, -T, T), z0, z1); solid(L, ...at(a, b, -T, T), z0, z1) }
-  const holes = [...data.doors.filter(d => d.w === key).map(d => ({ a: d.c - d.s / 2, b: d.c + d.s / 2, z0: 0, z1: 210, d })), ...data.windows.filter(w => w.w === key).map(w => ({ a: w.c - w.s / 2, b: w.c + w.s / 2, z0: w.z, z1: w.z + w.h }))].sort((p, q) => p.a - q.a)
+  const holes = [...data.doors.filter(d => d.w === key).map(d => ({ a: d.c - d.s / 2, b: d.c + d.s / 2, z0: 0, z1: 210, d })), ...data.windows.filter(w => w.w === key).map(w => ({ a: w.c - w.s / 2, b: w.c + w.s / 2, z0: w.z, z1: w.z + w.h })), ...(data.niches || []).filter(n => n.w === key).map(n => ({ a: n.c - n.s / 2, b: n.c + n.s / 2, z0: n.z, z1: n.z + n.h, n }))].sort((p, q) => p.a - q.a)
   let u = u0
   for (const h of holes) {
     seg(u, h.a, 0, STOREY); seg(h.a, h.b, h.z1, STOREY); seg(h.a, h.b, 0, h.z0); u = h.b
-    if (h.d) {
+    if (h.n) {                                            // a shelf pushed into the wall: the rest of the wall stays behind it
+      const { side, depth } = h.n; box(L, 'wall', ...at(h.a, h.b, side < 0 ? depth - T : -T, side < 0 ? T : T - depth), h.z0, h.z1); solid(L, ...at(h.a, h.b, -T, T), h.z0, h.z1)
+    } else if (h.d) {
       const e = T + 1.2
       for (const [p, q] of [[h.a, h.a + 4], [h.b - 4, h.b]]) box(L, 'panel', ...at(p, q, -e, e), 0, 210)
       box(L, 'panel', ...at(h.a + 4, h.b - 4, -e, e), 206, 210)
@@ -108,6 +119,8 @@ for (const L of ['G', 'F']) for (const [key, ax, ay, bx, by, t = .23] of data.wa
       const leaf = [], pan = [], met = [], bx3 = (list, a, b, p, q, z0, z1) => { const A = s * a, B = s * b; const g = shape('b', ...(alongX ? [Math.min(A, B), Math.max(A, B), p, q] : [p, q, Math.min(A, B), Math.max(A, B)]), z0, z1); list.push(g.toNonIndexed()) }
       bx3(leaf, 0, wid, -2, 2, 1, 205)
       for (const [z0, z1] of [[18, 90], [104, 190]]) bx3(pan, 13, wid - 13, -2.7, 2.7, z0, z1)
+      for (const z of [28, 104, 180]) bx3(met, -1.2, .8, -2.6, 2.6, z, z + 9)                  // hinges
+      for (const f of [-1, 1]) bx3(met, wid - 9, wid - 5, f > 0 ? 2 : -2.6, f > 0 ? 2.6 : -2, 86, 107)      // lock plate
       for (const f of [-1, 1]) bx3(met, wid - 18, wid - 6, f > 0 ? 4 : -6, f > 0 ? 6 : -4, 99, 102), bx3(met, wid - 8, wid - 6, f > 0 ? 2 : -5, f > 0 ? 5 : -2, 99, 102)
       for (const [l, m] of [[leaf, 'door'], [pan, 'panel'], [met, 'metal']]) { const x = new THREE.Mesh(mergeGeometries(l), mats[m]); x.castShadow = x.receiveShadow = true; pivot.add(x); hit.push(x) }
       // positive rotation about +Y turns +x towards plan +y, and plan +y towards -x
@@ -118,6 +131,7 @@ for (const L of ['G', 'F']) for (const [key, ax, ay, bx, by, t = .23] of data.wa
       const f = 5, z0 = h.z0, z1 = h.z1
       for (const [a, b, p, q] of [[h.a, h.b, z0, z0 + f], [h.a, h.b, z1 - f, z1], [h.a, h.a + f, z0 + f, z1 - f], [h.b - f, h.b, z0 + f, z1 - f]]) box(L, 'frame', ...at(a, b, -4, 4), p, q)
       const n = h.b - h.a > 100 ? 3 : 1; for (let i = 1; i < n; i++) { const m = h.a + (h.b - h.a) * i / n; box(L, 'frame', ...at(m - 2, m + 2, -3, 3), z0 + f, z1 - f) }
+      for (let i = 0; i < n; i++) { const m = h.a + (h.b - h.a) * (i + 1) / n - 3.4; for (const k of [-1, 1]) box(L, 'metal', ...at(m - 1, m + 1, k > 0 ? 4 : -5.6, k > 0 ? 5.6 : -4), (z0 + z1) / 2 - 6, (z0 + z1) / 2 + 6) }      // window handles
       box(L, 'pane', ...at(h.a + f, h.b - f, -.6, .6), z0 + f, z1 - f); box(L, 'wall', ...at(h.a - 3, h.b + 3, -T - 3, T + 2), z0 - 3, z0)
       solid(L, ...at(h.a, h.b, -4, 4), z0, z1)
     }
@@ -132,7 +146,7 @@ const rooms = [
   ['Kitchen', 'G', [[23, 513, 718, 905], [113, 513, 905, 1219]], 'floor', 350, 870, 30],
   ['Front bedroom', 'G', [[421, 723, 23, 273]], 'floor', 455, 235, 235],
   ['Back bedroom', 'G', [[421, 723, 442, 695]], 'floor', 455, 480, 300],
-  ['Front bedroom toilet', 'G', [[528, 723, 296, 419]], 'wet', 690, 335, 88],
+  ['Front bedroom toilet', 'G', [[528, 723, 296, 419]], 'wet', 690, 352, 88],
   ['Back bedroom toilet', 'G', [[537, 683, 718, 905]], 'wet', 650, 750, 80],
   ['Balcony', 'F', [[0, 398, 0, 223]], 'stone', 350, 185, 130],
   ['Stair landing', 'F', [[234, 398, 246, 419], [398, 516, 296, 419]], 'floor', 470, 355, 90],
@@ -140,15 +154,17 @@ const rooms = [
   ['Right bedroom', 'F', [[421, 723, 442, 695], [421, 528, 695, 904]], 'floor', 455, 480, 310],
   ['Front bedroom', 'F', [[421, 723, 23, 273]], 'floor', 455, 235, 235],
   ['Left bedroom toilet', 'F', [[23, 223, 718, 904]], 'wet', 195, 750, 35],
-  ['Right bedroom toilet', 'F', [[543, 683, 718, 904]], 'wet', 565, 752, 280],
+  ['Right bedroom toilet', 'F', [[543, 683, 718, 810], [543, 683, 810, 904, -5]], 'wet', 565, 752, 280],
   ['Front bedroom toilet', 'F', [[528, 723, 296, 419]], 'wet', 690, 335, 88]
 ]
 const hall = [23, 234, 246, 419]                          // stair opening in the first floor
-for (const [, L, rects, m] of rooms) for (const r of rects) plane(L, m, ...r, .4)
+for (const [, L, rects, m] of rooms) for (const [a, b, c, e, z = .4] of rects) plane(L, m, a, b, c, e, z)
 // thin floor fill below walls and doorways
 for (const L of ['G', 'F']) for (const [w, t] of data.doors.map(d => [data.walls[L].find(x => x[0] === d.w), d]).filter(a => a[0])) { const ax = w[2] === w[4], c = ax ? w[2] : w[1]; plane(L, 'stone', ...(ax ? [t.c - t.s / 2, t.c + t.s / 2, c - 11.5, c + 11.5] : [c - 11.5, c + 11.5, t.c - t.s / 2, t.c + t.s / 2]), .3) }
 // slabs: outer footprint minus the stair opening
-const mainFoot = [[0, 746, 0, 246], [0, 23, 246, 419], [234, 746, 246, 419], [0, 746, 419, 718], [0, 706, 718, 927]]
+const mainFoot = [[0, 746, 0, 246], [0, 23, 246, 419], [234, 746, 246, 419], [0, 746, 419, 718], [0, 543, 718, 927], [543, 683, 718, 810], [543, 683, 904, 927], [683, 706, 718, 927]]
+const PAN = [543, 683, 810, 904], DROP = 5              // lower shower floor in the right bedroom toilet
+box('F', 'ceil', ...PAN, CEIL - STOREY, -DROP - .2)
 for (const r of mainFoot) box('F', 'ceil', ...r, CEIL - STOREY, -.2)
 box('F', 'roof', 86, 541, 927, 1246, -8, 6); box('F', 'ceil', 113, 513, 926, 1219, -8.6, -8)
 for (const r of [[0, 746, 0, 718], [0, 706, 718, 927]]) box('R', 'ceil', ...r, CEIL - STOREY, 0)
@@ -216,13 +232,31 @@ solids.push({ x0: 109, x1: 284, y0: 331, y1: 336, z0: 0, z1: 392 }, { x0: 233, x
 // ---- furniture
 const spin = []
 for (const o of data.items) {
+  if (o.n === 'Ceiling light') continue                  // drawn below as working lights
   const fan = /fan/.test(o.n), blades = []
   for (const [k, x0, x1, y0, y1, z0, z1, m, r] of o.p) {
-    if (fan && m === 'wood') { const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; blades.cx = cx; blades.cy = cy; blades.push(shape('b', x0 - cx, x1 - cx, y0 - cy, y1 - cy, z0, z1).toNonIndexed()); continue }
+    if (fan && (m === 'wood' || (m === 'pure' && k === 'b'))) { blades.m = m; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; blades.cx = cx; blades.cy = cy; blades.push(shape('b', x0 - cx, x1 - cx, y0 - cy, y1 - cy, z0, z1).toNonIndexed()); continue }
     put(o.L, m, shape(k, x0, x1, y0, y1, z0 + base[o.L], z1 + base[o.L], r))
     if (z0 < 140 && z1 > 25 && !/Curtain|picture|tiles|mirror$/i.test(o.n)) solid(o.L, x0, x1, y0, y1, z0, z1)
   }
-  if (fan) { const b = new THREE.Mesh(mergeGeometries(blades), mats.wood); b.position.set(blades.cx / 100, base[o.L] / 100, -blades.cy / 100); groups[o.L].add(b); spin.push(b) }
+  if (fan) { const b = new THREE.Mesh(mergeGeometries(blades), mats[blades.m]); b.position.set(blades.cx / 100, base[o.L] / 100, -blades.cy / 100); groups[o.L].add(b); Object.assign(b.userData, { L: o.L, x: blades.cx, y: blades.cy, on: true, speed: 4 }); spin.push(b) }
+}
+// ---- switches, sockets and all the small things, then lights and fans that the switches really work
+const { boards, lamps } = buildDetails({ put, shape, box, solid, data, base, rooms })
+const LIT = new THREE.MeshStandardMaterial({ color: '#fff6e2', emissive: '#ffe2ae', emissiveIntensity: 1.5 }), UNLIT = std('#f1eee6', .5)
+for (const l of lamps) if (l.r) {
+  const h = l.tall || 5, g = new THREE.CylinderGeometry(l.r / 100, l.r / (l.tall ? 125 : 108), h / 100, 28)
+  l.mesh = new THREE.Mesh(g, UNLIT); l.mesh.position.set(l.x / 100, (l.z + base[l.L] + (l.tall ? 0 : 5.5)) / 100, -l.y / 100); groups[l.L].add(l.mesh); hit.push(l.mesh)
+}
+const bulbs = [0, 1].map(() => { const p = new THREE.PointLight('#ffdfb0', 0, 6, 1.4); scene.add(p); return p })     // two real lights, moved to the lit lamps nearest you
+const fansOf = b => LT.filter(l => l[1] === 'fan' && l[6].includes(b.key)).map(l => spin.find(s => s.userData.L === l[0] && Math.hypot(s.userData.x - l[2], s.userData.y - l[3]) < 25)).filter(Boolean)
+const lampsOf = b => lamps.filter(l => l.sw.includes(b.key))
+const boardOn = b => lampsOf(b).some(l => l.on)
+function press1(b) { const v = !boardOn(b); for (const l of lampsOf(b)) { l.on = v; if (l.mesh) l.mesh.material = v ? LIT : UNLIT } }
+function pressFan(b) { const f = fansOf(b), v = !f.some(s => s.userData.on); for (const s of f) s.userData.on = v }
+function lightUp() {
+  const L = me.z > 200 ? 'F' : 'G', here = roomAt(), lit = lamps.filter(l => l.on && l.L === L && (l.room ? l.room === here : !here || here[0] === 'Stairs' || /Dining|landing/.test(here[0]))).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))
+  bulbs.forEach((p, i) => { const l = lit[i]; p.intensity = l && mode === 'walk' ? 2.6 : 0; if (l) p.position.set(l.x / 100, (l.z + base[l.L] - 14) / 100, -l.y / 100) })
 }
 // warm glow from the light strip over the desk in the right bedroom
 for (const o of data.items) if (/light strip/.test(o.n)) for (const [x, y, z] of o.l) { const p = new THREE.PointLight('#ffb868', 1.6, 2.6, 2); p.position.set(x / 100, (z + base[o.L]) / 100, -(y - 14) / 100); groups[o.L].add(p) }
@@ -243,6 +277,7 @@ function heights(x, y) {
   if (inR([-4, 746, -4, 718], x, y) || inR([0, 706, 718, 928], x, y) || inR([90, 537, 928, 1242], x, y)) h.push(0)
   for (const s of surf) if (inR(s, x, y)) h.push(s[4])
   if (!inR(hall, x, y) && mainFoot.some(r => inR(r, x, y))) h.push(STOREY)
+  if (inR(PAN, x, y)) h.push(STOREY - DROP)
   return h
 }
 const groundAt = (x, y, z) => { let b = -Infinity; for (const h of heights(x, y)) { if (h <= z + 45) b = Math.max(b, h); else if (h < z + 155) return null } return b }
@@ -315,17 +350,26 @@ const up = e => {
 }
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up)
 function knob() { $('knob').style.transform = `translate(${stick.x * 34}px,${stick.y * 34}px)`; $('stick').style.opacity = stick.id === null ? .75 : 1 }
-function tap(e) { if ((layers.E || layers.P) && pick(e)) return; ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); ray.far = 4; const h = ray.intersectObjects(hit, false).find(h => h.object.material !== mats.pane); if (h?.object.userData.door) toggle(h.object.userData.door) }
+function tap(e) { if ((layers.E || layers.P) && pick(e)) return; ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); ray.far = 4; const h = ray.intersectObjects(hit, false).find(h => h.object.material !== mats.pane); if (!h) return
+  if (h.object.userData.door) return toggle(h.object.userData.door)
+  const x = h.point.x * 100, y = -h.point.z * 100, z = h.point.y * 100, b = boards.find(b => Math.abs(z - b.z) < 9 && Math.hypot(x - b.x, y - b.y) < b.half + 4)
+  if (b) toggle(b)
+}
 function toggle(d) {
+  if (d.board) { press1(d); return }
   if (d.want && Math.hypot(d.x - me.x, d.y - me.y) < 30 && Math.abs(me.z - base[d.L]) < 60) return   // never close on the visitor
   d.want = d.want ? 0 : 1
 }
 function near() {
   let best = null, bd = 190
   for (const d of doors) { if (Math.abs(me.z - base[d.L]) > 60) continue; const dx = d.x - me.x, dy = d.y - me.y, l = Math.hypot(dx, dy), facing = (-Math.sin(me.yaw) * dx + Math.cos(me.yaw) * dy) / (l || 1); if (l < bd && facing > .55) best = d, bd = l }
-  return best
+  let bb = null, bf = .9                                   // a switch wins only when you stand close and look at it
+  for (const b of boards) { if (Math.abs(b.z - 120 - me.z) > 60) continue; const dx = b.x - me.x, dy = b.y - me.y, l = Math.hypot(dx, dy), f = (-Math.sin(me.yaw) * dx + Math.cos(me.yaw) * dy) / (l || 1); if (l < 130 && f > bf) bf = f, bb = b }
+  return bb || best
 }
 $('act').onclick = () => { const d = near(); d && toggle(d) }
+$('fan').onclick = () => { const d = near(); d?.board && pressFan(d) }
+addEventListener('keydown', e => { if (e.code === 'KeyF' && started && !e.repeat && !typing(e)) { const d = near(); d?.board && pressFan(d) } })
 
 // ---- interface
 const roomAt = () => me.z > 200 || me.z < 60 ? rooms.find(r => (r[1] === 'F') === me.z > 200 && r[2].some(q => inR(q, me.x, me.y))) : ['Stairs', 'G']
@@ -338,7 +382,7 @@ function menu(on) { nav.hidden = !on; $('where').setAttribute('aria-expanded', o
 $('where').onclick = () => menu(nav.hidden)
 // ---- electrical and plumbing layers: the house turns see-through so the pipes and cables inside the walls show
 const svc = buildServices(scene), layers = { E: false, P: false }
-const ghosts = [...Object.values(mats).filter(m => m !== mats.pane && m !== mats.glass), ground.material]
+const ghosts = [LIT, UNLIT, ...Object.values(mats).filter(m => m !== mats.pane && m !== mats.glass), ground.material]
 const tankMeshes = groups.R.children.filter(o => o.material === mats.tank)
 function showLayers() {
   const on = layers.E || layers.P
@@ -382,7 +426,8 @@ let label = '', shown = null
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000 || 0); last = now
   for (const d of doors) if (d.open !== d.want) { d.open = d.want ? Math.min(1, d.open + dt * 1.8) : Math.max(0, d.open - dt * 1.8); const e = d.open * d.open * (3 - 2 * d.open); d.pivot.rotation.y = d.sign * e * 1.5; dirty = 1 }
-  for (const b of spin) b.rotation.y += dt * 4
+  for (const b of spin) { const u = b.userData; u.speed += ((u.on ? 4 : 0) - u.speed) * Math.min(1, dt * 1.2); b.rotation.y += dt * u.speed }
+  lightUp()
   if (mode === 'walk') {
     if (started) {
       const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0
@@ -393,14 +438,16 @@ function frame(now) {
     }
     eye += (me.z / 100 + 1.55 - eye) * Math.min(1, dt * 9); if (Math.abs(me.z / 100 + 1.55 - eye) > 1.2) eye = me.z / 100 + 1.55
     cam.position.set(me.x / 100, eye, -me.y / 100); cam.rotation.set(me.pitch, me.yaw, 0)
-    const d = started ? near() : null, s = d ? (d.want ? 'Close door' : 'Open door') : null
+    const d = started ? near() : null, s = d ? d.board ? (boardOn(d) ? 'Lights off' : 'Lights on') : (d.want ? 'Close door' : 'Open door') : null
+    const fb = d?.board && fansOf(d), ft = fb && fb.length ? (fb.some(q => q.userData.on) ? 'Fan off' : 'Fan on') : ''
+    if ($('fan').textContent !== ft) { $('fan').textContent = ft; $('fan').hidden = !ft }
     if (s !== shown) { shown = s; $('act').hidden = !s; if (s) $('act').textContent = s }
     const q = roomAt(), t = q ? q[0] + '|' + (q[1] === 'F' ? 'First floor' : 'Ground floor') : 'Outside|'
     if (t !== label) { label = t; const [a, b] = t.split('|'); $('where').textContent = a; if (b) { const m = document.createElement('small'); m.textContent = b; $('where').append(m) } }
-  } else { orbit.update(); if (shown) { shown = null; $('act').hidden = true } if (label !== 'o') { label = 'o'; $('where').textContent = 'Rooms' } }
+  } else { orbit.update(); if (shown) { shown = null; $('act').hidden = true; $('fan').hidden = true; $('fan').textContent = '' } if (label !== 'o') { label = 'o'; $('where').textContent = 'Rooms' } }
   if (dirty) { renderer.shadowMap.needsUpdate = true; dirty-- }
   renderer.render(scene, mode === 'walk' ? cam : orbitCam)
 }
 renderer.setAnimationLoop(frame)
 $('go').disabled = false; $('go').textContent = 'Start walking'
-window.house = { locked, lock, svc, layers, setLayer, floors, cam, me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
+window.house = { boards, lamps, spin, press1, pressFan, near, locked, lock, svc, layers, setLayer, floors, cam, me, walk, clear, doors, rooms, go, setMode, toggle, renderer, orbit, orbitCam }   // for checking
